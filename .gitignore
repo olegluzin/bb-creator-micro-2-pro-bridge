@@ -1,0 +1,8 @@
+/build/
+*.app/
+*.dSYM/
+.DS_Store
+bridge-key-order.json
+keymap*.json
+settings.json
+backups/
