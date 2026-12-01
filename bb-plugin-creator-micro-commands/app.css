@@ -1,0 +1,51 @@
+[data-creator-micro-focus] {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.creator-micro-guide {
+  display: grid;
+  gap: 12px;
+}
+
+.creator-micro-guide dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.creator-micro-guide dl div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.creator-micro-guide dt { font-size: 1.25em; }
+.creator-micro-guide dd { margin: 0; }
+
+.creator-micro-guide button {
+  justify-self: start;
+  padding: 6px 12px;
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.creator-micro-guide button:disabled { opacity: 0.55; cursor: default; }
+.creator-micro-guide h4 { font-weight: 600; margin: 0; }
+.creator-micro-settings section { display: grid; gap: 8px; }
+.creator-micro-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.creator-micro-palette > div {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) 34px minmax(70px, 135px) 4ch;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 0;
+}
+.creator-micro-palette input[type="color"] { width: 30px; height: 23px; }
+.creator-micro-palette output { text-align: right; }

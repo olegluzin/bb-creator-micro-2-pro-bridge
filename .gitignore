@@ -6,3 +6,5 @@ bridge-key-order.json
 keymap*.json
 settings.json
 backups/
+/bb-plugin-creator-micro-commands/node_modules/
+/bb-plugin-creator-micro-commands/dist/

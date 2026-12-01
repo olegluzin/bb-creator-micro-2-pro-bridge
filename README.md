@@ -21,13 +21,44 @@ The bridge looks for `bb` in `~/.bb/bin`, common installation directories, and `
 
 ## Settings
 
-Open **BB Creator → Настройки…** from the macOS menu bar. You can also use **⌘,** while the bridge window is active. The interface is in Russian.
+In BB Desktop, open **Settings → Creator Micro 2 Pro Bridge** to switch the layout, enable the dial and stick, calibrate the chat keys, and adjust colors and brightness. Keep the companion app open on the same Mac. The same controls are also available from **BB Creator → Настройки…** in the macOS menu bar, or with **⌘,** while the bridge window is active.
 
 - **Подсветка** sets the color and brightness for each chat state. Click **Применить** to save. Empty slots stay dark.
 - **Калибровать кнопки…** starts key calibration on the BB layer. Press physical keys in the order you want, then click **Сохранить порядок**. A partial calibration keeps the remaining keys in their existing order.
 - **Проверить подсветку** in the menu previews the configured activity, reply and completion colors on the first occupied key.
 
 Drag entries in BB's **Pinned** list to change which chats occupy the keys. Up to 12 positions are available. The default palette uses white for occupied keys, a blue pulse for work in progress, amber for an interaction that needs a reply, and green for a new result. Opening the chat with its key acknowledges the green indicator.
+
+## Six chats and command keys
+
+On BB 0.50.1 or later, install the companion plugin from this checkout.
+
+```sh
+cd bb-plugin-creator-micro-commands
+npm ci
+bb plugin install .
+```
+
+With layer 2 selected, open the bridge settings and choose **Включить команды BB**. The top six keys keep their Pinned positions. The lower keys send function keys that the plugin handles while the BB window is active. **Использовать 12 кнопок чатов** restores the chat-only layout.
+
+| Key | BB action |
+| --- | --- |
+| Lightning | Switch between Fast and standard speed for the selected model |
+| Check | Allow once when the current chat has one eligible approval |
+| Cross | Decline the current approval |
+| Fork | Open an idle fork of the focused chat |
+| Microphone | Press to record, then press again to transcribe into that draft using the configured BB voice service |
+| Send | Submit the current draft through BB's composer |
+
+The microphone uses BB's microphone permission. The Send key is separate from transcription. The lower keys are rebindable under **BB Settings → Keyboard** as `Creator Micro` commands.
+
+## Dial and joystick
+
+Select **Включить колёсико и джойстик** in the bridge settings with the six-chat layout active. With desktop BB in front, turn the dial to move between the draft actions and model controls, and press it to open a control or select an option. When a dial menu opens, the first chat key lights red and dismisses that menu. Hold the dial to open the bridge settings.
+
+The joystick moves back (left) or forward (right) in BB history, shows or hides the sidebar (down), and toggles the native `/plan` action in the current draft (up). Plan is available in composers that offer it under **Prompt actions**. The second-layer mapping can be disabled in the bridge settings.
+
+Tilt the stick fully in one direction, then let it return to the center. History actions require a previous or next location in the BB window. Open **BB Settings → Creator Micro 2 Pro Bridge** and click **Test hardware input** to see the last signal without running its action.
 
 Preferences and keymap backups are stored locally in `~/Library/Application Support/BB Creator Micro 2 Pro Bridge`. A previously calibrated `bridge-key-order.json` next to the app is imported on first launch. The bridge continues running when its windows are closed. Use **Завершить BB Creator Micro 2 Pro Bridge** in the menu to stop it.
 

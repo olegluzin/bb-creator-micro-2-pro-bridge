@@ -43,6 +43,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var testStarted: Date?
     let list = NSTextField(wrappingLabelWithString:"")
     var device: Pad?, configured = false
+    var padLayout: PadLayout = .chats
+    private var hasExtraControls = false
+    private let hardwareControls = HardwareControls()
+    private let settingsLink = SettingsLink()
+    private var layoutWriteError: Error?
     var nextConnect = Date.distantPast, nextList = Date.distantPast, pins: [ThreadRow] = []
     var lastLayer: Layer?, lastRGB: Data?, lastIDs: [String] = [], tickBusy = false
     var keyOrder: [Int] = []
@@ -68,7 +73,10 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         action.isEnabled = false
         window.center(); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps:true)
         Timer.scheduledTimer(withTimeInterval:0.6,repeats:true) { [weak self] _ in self?.tick() }
+        Timer.scheduledTimer(withTimeInterval:0.045,repeats:true) { [weak self] _ in self?.pollControls() }
+        Timer.scheduledTimer(withTimeInterval:1,repeats:true) { [weak self] _ in self?.syncSettings() }
         tick()
+        syncSettings()
     }
     private func setUpMenus() {
         let appMenu = NSMenuItem(title: appName, action: nil, keyEquivalent: "")
@@ -126,6 +134,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 panel.onStartCalibration = { [weak self] in self?.startCalibration() }
                 panel.onSaveCalibration = { [weak self] in self?.saveCalibration() }
                 panel.onCancelCalibration = { [weak self] in self?.cancelCalibration() }
+                panel.onChangeLayout = { [weak self] layout in self?.writeLayout(layout) }
+                panel.onChangeExtraControls = { [weak self] enabled in self?.writeLayout(.commands, controls: enabled) }
                 settingsWindow = panel
             }
             updateCalibrationControls()
@@ -137,7 +147,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func updateCalibrationControls() {
         settingsWindow?.updateCalibration(available: configured && lastLayer?.index == bbLayerNumber,
-                                          active: calibrating, count: calibrationKeys.count)
+                                          active: calibrating, count: calibrationKeys.count,
+                                          layout: padLayout, extraControls: hasExtraControls)
     }
 
     private func startCalibration() {
@@ -153,15 +164,19 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func saveCalibration() {
         guard calibrating, configured, lastLayer?.index == bbLayerNumber, !calibrationKeys.isEmpty else { return }
         do {
-            var settings = try loadPreferences()
-            settings.calibrate(prefix: calibrationKeys)
-            try savePreferences(settings)
-            cancelCalibration()
+            try applyCalibration()
             settingsWindow?.showStatus("Порядок сохранён")
-            tick()
         } catch {
             settingsWindow?.showStatus(error.localizedDescription)
         }
+    }
+
+    private func applyCalibration() throws {
+        var settings = try loadPreferences()
+        settings.calibrate(prefix: calibrationKeys)
+        try savePreferences(settings)
+        cancelCalibration()
+        tick()
     }
 
     private func cancelCalibration() {
@@ -176,6 +191,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func disconnect(_ error: Error) {
         device = nil; configured = false; lastLayer = nil; lastRGB = nil
+        hasExtraControls = false
+        hardwareControls.reset()
         cancelCalibration()
         updateCalibrationControls()
         down.removeAll(); lastIDs.removeAll(); action.isEnabled = false; colorTest.isEnabled = false
@@ -191,20 +208,108 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         tick()
     }
     @objc func configure() {
+        guard !configured else { return }
+        writeLayout(.chats)
+    }
+
+    private func writeLayout(_ requested: PadLayout, controls: Bool? = nil) {
+        layoutWriteError = nil
         guard let pad = device, let layer = lastLayer, layer.index == bbLayerNumber,
-              !configured, !tickBusy else { return }
+              !calibrating, !tickBusy else { return }
         tickBusy = true; defer { tickBusy = false }
         do {
             let raw = try pad.keymap()
-            let planned = try projectMap(raw, activeProfileIndex: layer.profile)
+            let update = try projectMap(raw, activeProfileIndex: layer.profile, layout: requested, controls: controls)
+            let planned = update.data
             try backup(raw)
             guard try pad.keymap() == raw, try pad.layer() == layer else { throw Failure("Перед записью изменились карта или слой.") }
             _ = try pad.rpc("fs.write", ["file":"keymap.json","data":String(decoding:planned,as:UTF8.self)])
             guard try same(pad.keymap(),planned) else { throw Failure("Карта после записи отличается от ожидаемой. Работа остановлена.") }
-            configured = true; action.isEnabled = false
+            padLayout = requested
+            hasExtraControls = update.controls
+            hardwareControls.reset()
+            configured = true
+            action.isEnabled = false
+            testStarted = nil
+            lastRGB = nil
+            nextList = .distantPast
+            down.removeAll()
+            pad.notifications.removeAll()
+            updateCalibrationControls()
             message = "Карта считана обратно и проверена."
-        } catch { disconnect(error) }
+            settingsWindow?.showStatus("Раскладка сохранена")
+        } catch {
+            layoutWriteError = error
+            settingsWindow?.showStatus(error.localizedDescription)
+            disconnect(error)
+        }
     }
+
+    private func syncSettings() {
+        guard !tickBusy else { return }
+        settingsLink.update({
+            let current = (try? loadPreferences()) ?? .defaults
+            let palette = Dictionary(uniqueKeysWithValues: LightState.allCases.map { state -> (String, Object) in
+                let style = current.style(for: state)
+                return (state.rawValue, ["color":style.color,"brightness":style.brightness])
+            })
+            return ["connected":self.device != nil,"onBBLayer":self.lastLayer?.index == bbLayerNumber,
+                    "configured":self.configured,"commands":self.padLayout == .commands,"extraControls":self.hasExtraControls,
+                    "calibrating":self.calibrating,"captured":self.calibrationKeys.count,
+                    "slots":self.padLayout.chatSlots.count,"canTest":self.colorTest.isEnabled,"palette":palette]
+        }, handle: handleSettingsRequest)
+    }
+
+    private func handleSettingsRequest(_ request: Object) throws -> String {
+        if request["action"] as? String == "palette" {
+            guard let data = request["palette"] else { throw Failure("Нет настроек подсветки.") }
+            var current = try loadPreferences()
+            current.palette = try JSONDecoder().decode([String: LightStyle].self, from: dataOf(data))
+            try savePreferences(current)
+            lastRGB = nil
+            return "saved"
+        }
+        guard device != nil, lastLayer?.index == bbLayerNumber else { throw Failure("Переключите микропад на слой BB.") }
+        switch request["action"] as? String {
+        case "chats", "commands", "extra-on", "extra-off":
+            guard !calibrating else { throw Failure("Сначала завершите калибровку.") }
+            switch request["action"] as? String {
+            case "chats": writeLayout(.chats)
+            case "commands": writeLayout(.commands)
+            case "extra-on", "extra-off":
+                guard configured, padLayout == .commands else { throw Failure("Сначала включите команды BB.") }
+                writeLayout(.commands, controls: request["action"] as? String == "extra-on")
+            default: break
+            }
+            if let layoutWriteError { throw layoutWriteError }
+            return "saved"
+        case "calibrate":
+            guard configured, !calibrating else { throw Failure("Сначала настройте слой BB.") }
+            startCalibration()
+        case "save-order":
+            guard calibrating, !calibrationKeys.isEmpty else { throw Failure("Нажмите хотя бы одну клавишу чата.") }
+            try applyCalibration()
+            return "saved"
+        case "cancel-order": cancelCalibration()
+        case "test-color":
+            guard colorTest.isEnabled else { throw Failure("Для проверки закрепите хотя бы один чат.") }
+            testFirstKey()
+        default: throw Failure("Неизвестная настройка.")
+        }
+        return "ok"
+    }
+
+    private func pollControls() {
+        guard !tickBusy, let pad = device, hasExtraControls,
+              lastLayer?.index == bbLayerNumber, !calibrating else { return }
+        for _ in 0..<8 {
+            if pad.pump(0.0004) != .handledSource { break }
+        }
+        hardwareControls.receive(&pad.notifications, cancelKey: keyOrder.first) { [weak self] in
+            self?.showSettings()
+        }
+    }
+
     func tick() {
         guard !tickBusy else { return }
         tickBusy = true; defer { tickBusy = false }
@@ -218,12 +323,15 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if layer.profile != lastLayer?.profile {
                 let map = try pad.keymap()
                 let planned = try projectMap(map, activeProfileIndex: layer.profile)
-                configured = try same(map, planned)
+                configured = planned.installed != nil
+                padLayout = planned.installed ?? .chats
+                hasExtraControls = planned.controls
             }
             if layer != lastLayer {
                 lastIDs = []; lastRGB = nil; down.removeAll(); pad.notifications.removeAll()
                 keyOrder.removeAll()
                 lastLayer = layer
+                hardwareControls.reset()
                 cancelCalibration()
                 testStarted = nil; message = ""
                 report("profile=\(layer.profile) layer=\(layer.index) configured=\(configured)")
@@ -240,7 +348,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 return
             }
             let settings = try loadPreferences()
-            let order = settings.slots
+            let order = settings.slots.filter(padLayout.chatSlots.contains)
             if order != keyOrder {
                 keyOrder = order
                 down.removeAll(); pad.notifications.removeAll()
@@ -249,7 +357,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if calibrating {
                 for (_, event) in pad.notifications {
                     guard let code = agentCode(event), let act = event["act"] as? Int else { continue }
-                    if act == 1, !calibrationKeys.contains(code) {
+                    if act == 1, order.contains(code), !calibrationKeys.contains(code) {
                         calibrationKeys.append(code)
                     }
                 }
@@ -261,7 +369,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if Date() >= nextList {
                 nextList = Date().addingTimeInterval(2)
                 do {
-                    pins = Array(try ThreadRow.ordered(bb(["list"])).prefix(12))
+                    pins = Array(try ThreadRow.ordered(bb(["list"])).prefix(order.count))
                     completionLights.observe(pins)
                 }
                 catch { pins = []; lastIDs = []; lastRGB = nil; throw error }
@@ -270,6 +378,14 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             var lighting: [Object] = order.enumerated().map { i, code in
                 let (color,brightness,effect) = i < pins.count ? completionLights.light(for: pins[i], using: settings) : (0,0.0,0)
                 return ["id":code,"c":color,"b":brightness,"e":effect,"s":0.5,"sk":0,"sa":0]
+            }
+            if padLayout == .commands {
+                lighting += (12...17).map { ["id":$0, "c":0, "b":0, "e":0] }
+            }
+            if hasExtraControls && hardwareControls.cancelLit, !order.isEmpty {
+                lighting[0]["c"] = 0xff2244
+                lighting[0]["b"] = 0.7
+                lighting[0]["e"] = 1
             }
             if let start = testStarted {
                 let elapsed = Date().timeIntervalSince(start)
@@ -288,6 +404,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 } else {
                     testStarted = nil; message = "Тест цвета окончен."
                 }
+            }
+            if hasExtraControls {
+                hardwareControls.receive(&pad.notifications, cancelKey: order.first) { self.showSettings() }
             }
             let rgb = try dataOf(lighting)
             if rgb != lastRGB || ids != lastIDs {
@@ -317,7 +436,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
 func agentCode(_ event: Object) -> Int? {
     guard let key = event["k"] as? String,
-          let code = Int(key.dropFirst(2)), (6...17).contains(code),
+          let code = Int(key.dropFirst(2)), (6...18).contains(code),
           key == String(format: "AG%02d", code) else { return nil }
     return code
 }
@@ -331,12 +450,18 @@ func runCLI() throws {
         print("shared open OK, profile \(l.profile), layer \(l.index), keymap SHA-256 \(digest(raw))")
     case "--plan":
         guard args.count > 1 else { throw Failure("Укажите путь к копии keymap.json после --plan.") }
-        let mapped = try projectMap(Data(contentsOf: URL(fileURLWithPath: args[1])))
+        let requested: PadLayout? = args.contains("--commands") ? .commands
+            : args.contains("--all-chats") ? .chats : nil
+        let controls: Bool? = args.contains("--controls") ? true : args.contains("--no-controls") ? false : nil
+        let mapped = try projectMap(Data(contentsOf: URL(fileURLWithPath: args[1])), layout: requested, controls: controls).data
         print(String(decoding:mapped,as:UTF8.self))
     case "--preview-pins":
-        let data = args.count > 1 ? try Data(contentsOf:URL(fileURLWithPath:args[1])) : try bb(["list"])
+        let input = args.dropFirst().first { !$0.hasPrefix("--") }
+        let data = try input.map { try Data(contentsOf: URL(fileURLWithPath: $0)) } ?? bb(["list"])
         let settings = try loadPreferences()
-        for (code, pin) in zip(settings.slots, try ThreadRow.ordered(data)) {
+        let layout: PadLayout = args.contains("--commands") ? .commands : .chats
+        let order = settings.slots.filter(layout.chatSlots.contains)
+        for (code, pin) in zip(order, try ThreadRow.ordered(data)) {
             print(String(format:"AG%02d #%06x",code,pin.light(using: settings).0),pin.title ?? pin.id)
         }
     default: throw Failure("Неизвестный режим")

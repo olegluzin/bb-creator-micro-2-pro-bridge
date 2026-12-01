@@ -1,0 +1,3 @@
+{
+  "plugins": [{ "source": "./bb-plugin-creator-micro-commands" }]
+}

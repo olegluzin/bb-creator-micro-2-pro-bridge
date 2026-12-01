@@ -1,0 +1,37 @@
+{
+  "name": "bb-plugin-creator-micro-commands",
+  "version": "0.1.0",
+  "private": true,
+  "keywords": ["bb-plugin", "work-louder", "macropad", "hardware", "shortcuts", "codex"],
+  "type": "module",
+  "engines": {
+    "bb": ">=0.50.1",
+    "bbPluginSdk": ">=0.6.157"
+  },
+  "bb": {
+    "name": "Creator Micro 2 Pro Bridge",
+    "description": "Open pinned chats and control BB from your Work Louder Creator Micro 2 Pro. Use lit keys and commands, navigate with the dial and stick, and configure the pad in BB Settings. Requires BB Desktop and the companion bridge on macOS. Dictation uses your configured BB voice service.",
+    "branding": {
+      "icon": "Zap"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx",
+    "skills": []
+  },
+  "bbMarketplace": {
+    "category": "utilities",
+    "secondaryCategories": ["thread-management"],
+    "screenshots": ["./screenshots/settings.jpg"]
+  },
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "0.6.157",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "sonner": "^1.7.4",
+    "typescript": "^5.7.0",
+    "zod": "^4.6.7"
+  }
+}

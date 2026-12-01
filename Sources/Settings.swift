@@ -13,14 +13,21 @@ final class BridgeSettingsWindow: NSWindowController, NSWindowDelegate {
     private let startCalibration = NSButton(title: "Калибровать кнопки…", target: nil, action: nil)
     private let saveCalibration = NSButton(title: "Сохранить порядок", target: nil, action: nil)
     private let cancelCalibration = NSButton(title: "Отмена", target: nil, action: nil)
+    private let layoutButton = NSButton(title: "Включить команды BB", target: nil, action: nil)
+    private let extraButton = NSButton(title: "Включить колёсико и джойстик", target: nil, action: nil)
+    private let layoutStatus = NSTextField(labelWithString: "")
+    private var layout: PadLayout = .chats
+    private var extraControls = false
 
     var onApply: (([String: LightStyle]) throws -> Void)?
     var onStartCalibration: (() -> Void)?
     var onSaveCalibration: (() -> Void)?
     var onCancelCalibration: (() -> Void)?
+    var onChangeLayout: ((PadLayout) -> Void)?
+    var onChangeExtraControls: ((Bool) -> Void)?
 
     init() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 610, height: 480),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 610, height: 565),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: window)
         window.title = "Настройки \(appName)"
@@ -43,14 +50,22 @@ final class BridgeSettingsWindow: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) { onCancelCalibration?() }
 
-    func updateCalibration(available: Bool, active: Bool, count: Int) {
+    func updateCalibration(available: Bool, active: Bool, count: Int, layout: PadLayout, extraControls: Bool = false) {
+        self.layout = layout
+        self.extraControls = extraControls
+        layoutButton.isEnabled = available && !active
+        layoutButton.title = layout == .commands ? "Использовать 12 кнопок чатов" : "Включить команды BB"
+        layoutStatus.stringValue = layout == .commands ? "6 чатов и команды BB" : "12 кнопок чатов"
+        extraButton.isHidden = layout != .commands
+        extraButton.isEnabled = available && !active
+        extraButton.title = extraControls ? "Выключить колёсико и джойстик" : "Включить колёсико и джойстик"
         startCalibration.isHidden = active
         startCalibration.isEnabled = available
         saveCalibration.isHidden = !active
         saveCalibration.isEnabled = count > 0
         cancelCalibration.isHidden = !active
         if active {
-            calibrationStatus.stringValue = "Нажимайте физические кнопки по порядку. Считано: \(count) из \(BridgePreferences.defaultSlots.count)."
+            calibrationStatus.stringValue = "Нажимайте кнопки чатов по порядку. Считано: \(count) из \(layout.chatSlots.count)."
         } else if available {
             calibrationStatus.stringValue = "Кнопки открывают чаты по порядку в Pinned. Калибровка меняет порядок физических клавиш."
         } else {
@@ -77,6 +92,13 @@ final class BridgeSettingsWindow: NSWindowController, NSWindowDelegate {
         cancelCalibration.target = self
         cancelCalibration.action = #selector(abandonCalibration)
         let calibrationButtons = NSStackView(views: [startCalibration, saveCalibration, cancelCalibration])
+        layoutButton.target = self
+        layoutButton.action = #selector(changeLayout)
+        extraButton.target = self
+        extraButton.action = #selector(changeExtraControls)
+        layoutStatus.textColor = .secondaryLabelColor
+        let layoutControls = NSStackView(views: [layoutButton, layoutStatus])
+        layoutControls.spacing = 10
 
         let defaults = NSButton(title: "Стандартные цвета", target: self, action: #selector(resetPalette))
         let save = NSButton(title: "Применить", target: self, action: #selector(applyPalette))
@@ -89,7 +111,7 @@ final class BridgeSettingsWindow: NSWindowController, NSWindowDelegate {
 
         let colorsTitle = heading("Подсветка")
         let orderTitle = heading("Порядок кнопок")
-        let stack = NSStackView(views: [colorsTitle, grid, colorButtons, orderTitle,
+        let stack = NSStackView(views: [colorsTitle, grid, colorButtons, orderTitle, layoutControls, extraButton,
                                         calibrationStatus, calibrationButtons])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -103,7 +125,7 @@ final class BridgeSettingsWindow: NSWindowController, NSWindowDelegate {
             stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 23),
             stack.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -20),
         ])
-        updateCalibration(available: false, active: false, count: 0)
+        updateCalibration(available: false, active: false, count: 0, layout: .chats)
     }
 
     private func heading(_ title: String) -> NSTextField {
@@ -178,4 +200,7 @@ final class BridgeSettingsWindow: NSWindowController, NSWindowDelegate {
     @objc private func beginCalibration() { onStartCalibration?() }
     @objc private func finishCalibration() { onSaveCalibration?() }
     @objc private func abandonCalibration() { onCancelCalibration?() }
+
+    @objc private func changeLayout() { onChangeLayout?(layout == .commands ? .chats : .commands) }
+    @objc private func changeExtraControls() { onChangeExtraControls?(!extraControls) }
 }

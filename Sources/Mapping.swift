@@ -1,10 +1,23 @@
 import Foundation
 
-// This is the firmware matrix. The order of physical buttons is configured separately.
-let bbKeys = [["KV_OAI_AG07","KV_OAI_AG06"],
-              ["KV_OAI_AG08","KV_OAI_AG09","KV_OAI_AG10","KV_OAI_AG11"],
-              ["KV_OAI_AG12","KV_OAI_AG13","KV_OAI_AG14","KV_OAI_AG15"],
-              ["KV_OAI_AG16","KC_NONE","KV_OAI_AG17"]]
+enum PadLayout {
+    case chats, commands
+
+    var keymap: [[String]] {
+        let upper = [["KV_OAI_AG07", "KV_OAI_AG06"],
+                     ["KV_OAI_AG08", "KV_OAI_AG09", "KV_OAI_AG10", "KV_OAI_AG11"]]
+        switch self {
+        case .chats:
+            return upper + [["KV_OAI_AG12", "KV_OAI_AG13", "KV_OAI_AG14", "KV_OAI_AG15"],
+                            ["KV_OAI_AG16", "KC_NONE", "KV_OAI_AG17"]]
+        case .commands:
+            return upper + [["KC_F13", "KC_F14", "KC_F15", "KC_F16"],
+                            ["KC_F17", "KC_NONE", "KC_F18"]]
+        }
+    }
+
+    var chatSlots: ClosedRange<Int> { self == .commands ? 6...11 : 6...17 }
+}
 
 struct LightStyle: Codable, Equatable {
     let color: Int
@@ -83,7 +96,25 @@ struct BridgePreferences: Codable, Equatable {
 }
 let bbLayerNumber = 2
 
-func projectMap(_ raw: Data, activeProfileIndex: Int? = nil) throws -> Data {
+enum ExtraControls {
+    static let encoder = [["KV_OAI_AG12", "KV_OAI_AG13", "KV_OAI_AG14"]]
+    static let emptyEncoder = [["KC_NONE", "KC_NONE", "KC_NONE"]]
+    static let joystick: Object = ["type":"RADIAL", "sectors": [
+        ["a1":0.125, "a2":0.375, "k":"KV_OAI_AG15"], // up
+        ["a1":0.375, "a2":0.625, "k":"KV_OAI_AG16"], // left
+        ["a1":0.625, "a2":0.875, "k":"KV_OAI_AG17"], // down
+        ["a1":0.875, "a2":0.125, "k":"KV_OAI_AG18"], // right
+    ]]
+    static let standardJoystick: Object = ["type":"RADIAL", "sectors": [
+        ["a1":0.1875, "a2":0.3125, "k":"KI_X"],
+        ["a1":0.3125, "a2":0.1875, "k":"KC_NONE"],
+    ]]
+    static let codes = (12...18).map { String(format:"KV_OAI_AG%02d", $0) }
+}
+
+func projectMap(_ raw: Data, activeProfileIndex: Int? = nil, layout requested: PadLayout? = nil,
+                controls requestedControls: Bool? = nil)
+    throws -> (data: Data, installed: PadLayout?, controls: Bool) {
     var root = try objectOf(raw)
     guard var profiles = root["profiles"] as? [Object],
           let activeProfileID = root["activeProfileId"] as? Int,
@@ -91,20 +122,47 @@ func projectMap(_ raw: Data, activeProfileIndex: Int? = nil) throws -> Data {
           activeProfileIndex == nil || activeProfileIndex == i,
           var layers = profiles[i]["layers"] as? [Object], layers.count >= bbLayerNumber,
           var layout = layers[bbLayerNumber - 1]["layout"] as? Object,
-          let old = layout["keymap"] as? [[String]], old.map(\.count) == [2, 4, 4, 3],
-          old == bbKeys || old.joined().allSatisfy({ $0 == "KC_NONE" })
+          let old = layout["keymap"] as? [[String]], old.map(\.count) == [2, 4, 4, 3]
     else { throw Failure("Для BB нужен второй слой с пустыми клавишами в активном профиле Input.") }
+
+    let installed: PadLayout?
+    switch old {
+    case PadLayout.chats.keymap: installed = .chats
+    case PadLayout.commands.keymap: installed = .commands
+    default:
+        guard old.joined().allSatisfy({ $0 == "KC_NONE" }) else {
+            throw Failure("Второй слой уже занят другой раскладкой.")
+        }
+        installed = nil
+    }
+    let desired = (requested ?? installed ?? .chats).keymap
     let layer = bbLayerNumber - 1
-    // Remove only the target field while checking the rest of the map for collisions.
+    let currentControls = layout["encoders"] as? [[String]] == ExtraControls.encoder
+        && NSDictionary(dictionary: layout["joystick"] as? Object ?? [:]) == NSDictionary(dictionary: ExtraControls.joystick)
+    let controls = desired == PadLayout.commands.keymap && (requestedControls ?? currentControls)
+    if controls && !currentControls {
+        guard layout["encoders"] as? [[String]] == ExtraControls.emptyEncoder,
+              NSDictionary(dictionary: layout["joystick"] as? Object ?? [:]) == NSDictionary(dictionary: ExtraControls.standardJoystick)
+        else { throw Failure("На слое BB уже настроено колёсико или джойстик.") }
+    }
+    // Compare new assignments with controls and layers that will survive the change.
     layout.removeValue(forKey:"keymap")
+    if controls || currentControls {
+        layout.removeValue(forKey:"encoders")
+        layout.removeValue(forKey:"joystick")
+    }
     layers[layer]["layout"] = layout; profiles[i]["layers"] = layers; root["profiles"] = profiles
     let other = String(decoding: try dataOf(root), as: UTF8.self)
-    for key in bbKeys.joined() where key != "KC_NONE" {
+    for key in Array(desired.joined()) + (controls ? ExtraControls.codes : []) where key != "KC_NONE" {
         guard !other.contains("\"\(key)\"") else { throw Failure("Код \(key) уже занят") }
     }
-    layout["keymap"] = bbKeys; layers[layer]["layout"] = layout; profiles[i]["layers"] = layers
+    if controls || currentControls {
+        layout["encoders"] = controls ? ExtraControls.encoder : ExtraControls.emptyEncoder
+        layout["joystick"] = controls ? ExtraControls.joystick : ExtraControls.standardJoystick
+    }
+    layout["keymap"] = desired; layers[layer]["layout"] = layout; profiles[i]["layers"] = layers
     root["profiles"] = profiles
-    return try dataOf(root)
+    return (try dataOf(root), installed, controls)
 }
 struct ThreadRow: Decodable {
     struct Runtime: Decodable { let displayStatus: String }

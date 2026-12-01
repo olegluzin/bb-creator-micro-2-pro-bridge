@@ -101,7 +101,8 @@ final class Pad {
             if frame.count > 524288 { frame.removeAll(); depth = 0; inString = false; escaped = false }
         }
     }
-    func pump(_ seconds: Double) { CFRunLoopRunInMode(Self.runMode, seconds, true) }
+    @discardableResult
+    func pump(_ seconds: Double) -> CFRunLoopRunResult { CFRunLoopRunInMode(Self.runMode, seconds, true) }
     func rpc(_ method: String, _ params: Any = NSNull()) throws -> Any {
         let id = nextID
         nextID = nextID == 997 ? 550 : nextID + 1
