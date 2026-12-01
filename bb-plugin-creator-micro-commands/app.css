@@ -38,6 +38,15 @@
 
 .creator-micro-guide button:disabled { opacity: 0.55; cursor: default; }
 .creator-micro-guide h4 { font-weight: 600; margin: 0; }
+.creator-micro-language { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.creator-micro-language select {
+  min-width: 8rem;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--foreground);
+}
 .creator-micro-settings section { display: grid; gap: 8px; }
 .creator-micro-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .creator-micro-palette > div {

@@ -5,6 +5,7 @@ import { pendingApproval } from "./approval";
 import { VoiceCapture } from "./voice";
 import { Dial } from "./dial";
 import { BridgeSettings } from "./bridge-settings";
+import { normalizeLanguage, setLanguage, tr, useLanguage } from "./language";
 import { isHardwareAction, type HardwareAction } from "./hardware-actions";
 import type { rpcContract } from "./server";
 import "./app.css";
@@ -15,6 +16,7 @@ export default definePluginApp((app) => {
   const voice = new VoiceCapture();
   const dial = new Dial();
   const running = new Set<string>();
+  const registeredInRussian = tr("en", "ru") === "ru";
   let context: { sdk: ReturnType<typeof useSdk>; navigate: ReturnType<typeof useBbNavigate> } | undefined;
   let testing = false;
 
@@ -22,7 +24,7 @@ export default definePluginApp((app) => {
     const [last, setLast] = useState<HardwareAction>();
     const [isTesting, setTesting] = useState(false);
     const desktop = experimental_useServers()?.servers.some((server) => server.kind === "local" && server.active) === true;
-    const ru = navigator.language.toLowerCase().startsWith("ru");
+    const { preference, ru } = useLanguage();
     const stick = {
       up: ru ? "Plan в черновике" : "Toggle Plan in the draft",
       left: ru ? "Назад по истории" : "Go back in window history",
@@ -47,6 +49,15 @@ export default definePluginApp((app) => {
     });
 
     return <div className="creator-micro-guide">
+      <label className="creator-micro-language">
+        <span>{ru ? "Язык плагина" : "Plugin language"}</span>
+        <select value={preference} onChange={(event) => setLanguage(normalizeLanguage(event.target.value))}>
+          <option value="auto">{ru ? "Авто" : "Automatic"}</option>
+          <option value="ru">Русский</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      {ru !== registeredInRussian && <p role="status">{ru ? "Названия команд обновятся в новом окне BB." : "Command names update in a new BB window."}</p>}
       <BridgeSettings desktop={desktop} ru={ru} />
       <h4>{ru ? "Проверка стика и колёсика" : "Test the stick and dial"}</h4>
       <p>{ru ? "Отклони стик до упора в одну сторону и дай ему вернуться в центр." : "Tilt the stick fully in one direction, then let it return to the center."}</p>
@@ -97,7 +108,7 @@ export default definePluginApp((app) => {
         }
         feedback();
       }).catch((error) => {
-        toast.error(error instanceof Error ? error.message : "BB не выполнил команду микропада.");
+        toast.error(error instanceof Error ? error.message : tr("BB could not run the Micro command.", "BB не выполнил команду микропада."));
       });
     });
 
@@ -125,7 +136,7 @@ export default definePluginApp((app) => {
     if (running.has(action)) return;
     running.add(action);
     try { await run(); }
-    catch (error) { toast.error(error instanceof Error ? error.message : "BB не выполнил команду."); }
+    catch (error) { toast.error(error instanceof Error ? error.message : tr("BB could not run the command.", "BB не выполнил команду.")); }
     finally { running.delete(action); }
   }
 
@@ -158,20 +169,20 @@ export default definePluginApp((app) => {
     });
   }
 
-  composerCommand("fast", "переключить Fast", "F13", async (composer) => {
+  composerCommand("fast", tr("toggle Fast", "переключить Fast"), "F13", async (composer) => {
     if (!composer.selection) return;
     const serviceTier = composer.selection.serviceTier === "fast" ? "default" : "fast";
     const selected = await composer.setSelection({ serviceTier });
     if (serviceTier === "fast" && selected.serviceTier !== "fast") {
-      toast.info("Fast недоступен для выбранной модели.");
+      toast.info(tr("Fast is unavailable for the selected model.", "Fast недоступен для выбранной модели."));
     } else {
-      toast.success(serviceTier === "fast" ? "Fast включён" : "Стандартная скорость");
+      toast.success(serviceTier === "fast" ? tr("Fast on", "Fast включён") : tr("Standard speed", "Стандартная скорость"));
     }
   });
 
   for (const [id, title, key, decision] of [
-    ["approve", "подтвердить один раз", "F14", "allow_once"],
-    ["decline", "отклонить запрос", "F15", "deny"],
+    ["approve", tr("approve once", "подтвердить один раз"), "F14", "allow_once"],
+    ["decline", tr("decline request", "отклонить запрос"), "F15", "deny"],
   ] as const) {
     app.commands.register({
       id, title: `Creator Micro: ${title}`, defaultShortcut: { key },
@@ -181,7 +192,7 @@ export default definePluginApp((app) => {
         const { sdk } = context;
         const request = pendingApproval(await sdk.threads.interactions.list({ threadId }), decision);
         if (!request) {
-          toast.info("В этом чате должен быть один запрос, на который можно ответить этой кнопкой.");
+          toast.info(tr("This key needs one eligible approval in the current chat.", "В этом чате должен быть один запрос, на который можно ответить этой кнопкой."));
           return;
         }
         await sdk.threads.interactions.resolve({ threadId, ...request });
@@ -190,7 +201,7 @@ export default definePluginApp((app) => {
   }
 
   app.commands.register({
-    id: "fork", title: "Creator Micro: сделать форк чата", defaultShortcut: { key: "F16" },
+    id: "fork", title: `Creator Micro: ${tr("fork chat", "сделать форк чата")}`, defaultShortcut: { key: "F16" },
     isAvailable: ({ threadId }) => threadId !== null,
     run: ({ threadId }) => runOnce("fork", async () => {
       if (!threadId || !context) return;
@@ -200,13 +211,13 @@ export default definePluginApp((app) => {
     }),
   });
 
-  composerCommand("microphone", "начать или остановить диктовку", "F17", async (composer) => {
+  composerCommand("microphone", tr("start or stop dictation", "начать или остановить диктовку"), "F17", async (composer) => {
     if (context) await voice.toggle(composer, context.sdk);
   });
 
-  composerCommand("send", "отправить черновик", "F18", async (composer) => {
+  composerCommand("send", tr("send draft", "отправить черновик"), "F18", async (composer) => {
     if (voice.busy) {
-      toast.info("Сначала завершите диктовку.");
+      toast.info(tr("Finish dictation first.", "Сначала завершите диктовку."));
       return;
     }
     if (composer.isEmpty || composer.isSubmittingBlocked || composer.isSubmitting) return;

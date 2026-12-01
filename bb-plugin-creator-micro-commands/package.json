@@ -1,8 +1,15 @@
 {
   "name": "bb-plugin-creator-micro-commands",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
-  "keywords": ["bb-plugin", "work-louder", "macropad", "hardware", "shortcuts", "codex"],
+  "keywords": [
+    "bb-plugin",
+    "work-louder",
+    "macropad",
+    "hardware",
+    "shortcuts",
+    "codex"
+  ],
   "type": "module",
   "engines": {
     "bb": ">=0.50.1",
@@ -20,8 +27,12 @@
   },
   "bbMarketplace": {
     "category": "utilities",
-    "secondaryCategories": ["thread-management"],
-    "screenshots": ["./screenshots/settings.jpg"]
+    "secondaryCategories": [
+      "thread-management"
+    ],
+    "screenshots": [
+      "./screenshots/settings.jpg"
+    ]
   },
   "scripts": {
     "check": "tsc --noEmit"

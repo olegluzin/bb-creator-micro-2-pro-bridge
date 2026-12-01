@@ -23,6 +23,8 @@ The bridge looks for `bb` in `~/.bb/bin`, common installation directories, and `
 
 In BB Desktop, open **Settings → Creator Micro 2 Pro Bridge** to switch the layout, enable the dial and stick, calibrate the chat keys, and adjust colors and brightness. Keep the companion app open on the same Mac. The same controls are also available from **BB Creator → Настройки…** in the macOS menu bar, or with **⌘,** while the bridge window is active.
 
+Choose Automatic, Russian, or English under **Plugin language**. BB saves the choice for this client. The settings screen and plugin notifications use the new language immediately. Registered command names use it the next time you open a BB window.
+
 - **Подсветка** sets the color and brightness for each chat state. Click **Применить** to save. Empty slots stay dark.
 - **Калибровать кнопки…** starts key calibration on the BB layer. Press physical keys in the order you want, then click **Сохранить порядок**. A partial calibration keeps the remaining keys in their existing order.
 - **Проверить подсветку** in the menu previews the configured activity, reply and completion colors on the first occupied key.

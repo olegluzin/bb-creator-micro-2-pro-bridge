@@ -1,5 +1,6 @@
 import type { PluginBrowserBbSdk, PluginComposerApi } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
+import { tr } from "./language";
 
 interface Recording {
   composer: PluginComposerApi;
@@ -47,18 +48,18 @@ export class VoiceCapture {
       recorder.addEventListener("error", () => {
         if (this.current !== recording) return;
         this.cancel();
-        toast.error("Не удалось записать голос.");
+        toast.error(tr("Could not record audio.", "Не удалось записать голос."));
       }, { once: true });
       recorder.start();
       recording.timer = window.setTimeout(() => {
         if (recorder.state === "recording") recorder.stop();
       }, 120_000);
-      toast.loading("Запись голоса. Нажмите кнопку микрофона ещё раз для остановки.", { id: voiceToast });
+      toast.loading(tr("Recording. Press the microphone key again to stop.", "Запись голоса. Нажмите кнопку микрофона ещё раз для остановки."), { id: voiceToast });
     } catch (error) {
       if (this.current !== recording) return;
       this.cancel();
       const denied = error instanceof DOMException && error.name === "NotAllowedError";
-      toast.error(denied ? "BB нужен доступ к микрофону." : "Не удалось открыть микрофон.");
+      toast.error(denied ? tr("BB needs microphone access.", "BB нужен доступ к микрофону.") : tr("Could not open the microphone.", "Не удалось открыть микрофон."));
     }
   }
 
@@ -88,18 +89,18 @@ export class VoiceCapture {
       const type = recording.recorder?.mimeType || chunks[0].type || "audio/webm";
       const suffix = type.startsWith("audio/mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm";
       const file = new File(chunks, `creator-micro.${suffix}`, { type });
-      toast.loading("Расшифровываю запись…", { id: voiceToast });
+      toast.loading(tr("Transcribing…", "Расшифровываю запись…"), { id: voiceToast });
       const { text } = await sdk.system.transcribeVoice({ file, signal: recording.abort.signal });
       if (this.current !== recording) return;
       const transcript = text.trim();
       if (transcript) {
         recording.composer.insert([transcript], { at: "end", block: true });
-        toast.success("Расшифровка добавлена в черновик.", { id: voiceToast });
+        toast.success(tr("Transcript added to the draft.", "Расшифровка добавлена в черновик."), { id: voiceToast });
       } else {
-        toast.info("В записи не удалось распознать речь.", { id: voiceToast });
+        toast.info(tr("No speech recognized in the recording.", "В записи не удалось распознать речь."), { id: voiceToast });
       }
     } catch {
-      if (this.current === recording) toast.error("Голосовой сервис BB не расшифровал запись.", { id: voiceToast });
+      if (this.current === recording) toast.error(tr("The BB voice service could not transcribe the recording.", "Голосовой сервис BB не расшифровал запись."), { id: voiceToast });
     } finally {
       if (this.current === recording) this.current = undefined;
     }
